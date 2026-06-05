@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet-search.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="js/leaflet-search.js"></script>
+        <script src="data/LY_Campus_Area_3.js"></script>
+        <script src="data/LY_Monitoring_Area_4.js"></script>
+        <script src="data/LY_Monitoring_Data_5.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:22, minZoom:3
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_OSMStandard_0');
+        map.getPane('pane_OSMStandard_0').style.zIndex = 400;
+        var layer_OSMStandard_0 = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            pane: 'pane_OSMStandard_0',
+            opacity: 1.0,
+            attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, CC-BY-SA</a>',
+            minZoom: 3,
+            maxZoom: 22,
+            minNativeZoom: 0,
+            maxNativeZoom: 19
+        });
+        layer_OSMStandard_0;
+        map.addLayer(layer_OSMStandard_0);
+        map.createPane('pane_GoogleSatellite_1');
+        map.getPane('pane_GoogleSatellite_1').style.zIndex = 401;
+        var layer_GoogleSatellite_1 = L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+            pane: 'pane_GoogleSatellite_1',
+            opacity: 1.0,
+            attribution: '<a href="https://www.google.at/permissions/geoguidelines/attr-guide.html">Map data ©2015 Google</a>',
+            minZoom: 3,
+            maxZoom: 22,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_GoogleSatellite_1;
+        map.addLayer(layer_GoogleSatellite_1);
+        map.createPane('pane_GoogleHybrid_2');
+        map.getPane('pane_GoogleHybrid_2').style.zIndex = 402;
+        var layer_GoogleHybrid_2 = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+            pane: 'pane_GoogleHybrid_2',
+            opacity: 1.0,
+            attribution: '<a href="https://www.google.at/permissions/geoguidelines/attr-guide.html">Map data ©2015 Google</a>',
+            minZoom: 3,
+            maxZoom: 22,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_GoogleHybrid_2;
+        map.addLayer(layer_GoogleHybrid_2);
+        function pop_LY_Campus_Area_3(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">fid</th>\
+                        <td>' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">id</th>\
+                        <td>' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">면적</th>\
+                        <td>' + (feature.properties['면적'] !== null ? autolinker.link(String(feature.properties['면적']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">이름</th>\
+                        <td>' + (feature.properties['이름'] !== null ? autolinker.link(String(feature.properties['이름']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_LY_Campus_Area_3_0() {
+            return {
+                pane: 'pane_LY_Campus_Area_3',
+                opacity: 1,
+                color: 'rgba(71,92,255,1.0)',
+                dashArray: '32.0,16.0',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 8.0,
+                fillOpacity: 0,
+                interactive: false,
+            }
+        }
+        map.createPane('pane_LY_Campus_Area_3');
+        map.getPane('pane_LY_Campus_Area_3').style.zIndex = 403;
+        map.getPane('pane_LY_Campus_Area_3').style['mix-blend-mode'] = 'normal';
+        var layer_LY_Campus_Area_3 = new L.geoJson(json_LY_Campus_Area_3, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_LY_Campus_Area_3',
+            layerName: 'layer_LY_Campus_Area_3',
+            pane: 'pane_LY_Campus_Area_3',
+            onEachFeature: pop_LY_Campus_Area_3,
+            style: style_LY_Campus_Area_3_0,
+        });
+        bounds_group.addLayer(layer_LY_Campus_Area_3);
+        map.addLayer(layer_LY_Campus_Area_3);
+        function pop_LY_Monitoring_Area_4(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">fid</th>\
+                        <td>' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">id</th>\
+                        <td>' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">이름</th>\
+                        <td>' + (feature.properties['이름'] !== null ? autolinker.link(String(feature.properties['이름']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">면적</th>\
+                        <td>' + (feature.properties['면적'] !== null ? autolinker.link(String(feature.properties['면적']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_LY_Monitoring_Area_4_0() {
+            return {
+                pane: 'pane_LY_Monitoring_Area_4',
+                opacity: 1,
+                color: 'rgba(255,255,255,0.9019607843137255)',
+                dashArray: '6.0,3.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 3.0, 
+                fillOpacity: 0,
+                interactive: false,
+            }
+        }
+        map.createPane('pane_LY_Monitoring_Area_4');
+        map.getPane('pane_LY_Monitoring_Area_4').style.zIndex = 404;
+        map.getPane('pane_LY_Monitoring_Area_4').style['mix-blend-mode'] = 'normal';
+        var layer_LY_Monitoring_Area_4 = new L.geoJson(json_LY_Monitoring_Area_4, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_LY_Monitoring_Area_4',
+            layerName: 'layer_LY_Monitoring_Area_4',
+            pane: 'pane_LY_Monitoring_Area_4',
+            onEachFeature: pop_LY_Monitoring_Area_4,
+            style: style_LY_Monitoring_Area_4_0,
+        });
+        bounds_group.addLayer(layer_LY_Monitoring_Area_4);
+        map.addLayer(layer_LY_Monitoring_Area_4);
+        function pop_LY_Monitoring_Data_5(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">생물분류</th>\
+                        <td>' + (feature.properties['생물분류'] !== null ? autolinker.link(String(feature.properties['생물분류']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">생물이름</th>\
+                        <td>' + (feature.properties['생물이름'] !== null ? autolinker.link(String(feature.properties['생물이름']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">생활사(곤충)</th>\
+                        <td>' + (feature.properties['생활사(곤충)'] !== null ? autolinker.link(String(feature.properties['생활사(곤충)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">개체수</th>\
+                        <td>' + (feature.properties['개체수'] !== null ? autolinker.link(String(feature.properties['개체수']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">관찰일</th>\
+                        <td>' + (feature.properties['관찰일'] !== null ? autolinker.link(String(feature.properties['관찰일']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">게시자</th>\
+                        <td>' + (feature.properties['게시자'] !== null ? autolinker.link(String(feature.properties['게시자']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">조사구역</th>\
+                        <td>' + (feature.properties['조사구역'] !== null ? autolinker.link(String(feature.properties['조사구역']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">조사방법</th>\
+                        <td>' + (feature.properties['조사방법'] !== null ? autolinker.link(String(feature.properties['조사방법']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">추가정보</th>\
+                        <td>' + (feature.properties['추가정보'] !== null ? autolinker.link(String(feature.properties['추가정보']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">관찰번호</th>\
+                        <td>' + (feature.properties['관찰번호'] !== null ? autolinker.link(String(feature.properties['관찰번호']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">동영상</th>\
+                        <td class="visible-with-data" id="동영상">' + (feature.properties['동영상'] !== null ? autolinker.link(String(feature.properties['동영상']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">사진1</th>\
+                        <td class="visible-with-data" id="사진1">' + (feature.properties['사진1'] !== null ? autolinker.link(String(feature.properties['사진1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">사진2</th>\
+                        <td class="visible-with-data" id="사진2">' + (feature.properties['사진2'] !== null ? autolinker.link(String(feature.properties['사진2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">사진3</th>\
+                        <td class="visible-with-data" id="사진3">' + (feature.properties['사진3'] !== null ? autolinker.link(String(feature.properties['사진3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">사진4</th>\
+                        <td class="visible-with-data" id="사진4">' + (feature.properties['사진4'] !== null ? autolinker.link(String(feature.properties['사진4']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">사진5</th>\
+                        <td class="visible-with-data" id="사진5">' + (feature.properties['사진5'] !== null ? autolinker.link(String(feature.properties['사진5']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">소리1</th>\
+                        <td class="visible-with-data" id="소리1">' + (feature.properties['소리1'] !== null ? autolinker.link(String(feature.properties['소리1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">소리2</th>\
+                        <td class="visible-with-data" id="소리2">' + (feature.properties['소리2'] !== null ? autolinker.link(String(feature.properties['소리2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">소리3</th>\
+                        <td class="visible-with-data" id="소리3">' + (feature.properties['소리3'] !== null ? autolinker.link(String(feature.properties['소리3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">소리4</th>\
+                        <td class="visible-with-data" id="소리4">' + (feature.properties['소리4'] !== null ? autolinker.link(String(feature.properties['소리4']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">소리5</th>\
+                        <td class="visible-with-data" id="소리5">' + (feature.properties['소리5'] !== null ? autolinker.link(String(feature.properties['소리5']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_계</th>\
+                        <td>' + (feature.properties['학명_계'] !== null ? autolinker.link(String(feature.properties['학명_계']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_문</th>\
+                        <td>' + (feature.properties['학명_문'] !== null ? autolinker.link(String(feature.properties['학명_문']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_강</th>\
+                        <td>' + (feature.properties['학명_강'] !== null ? autolinker.link(String(feature.properties['학명_강']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_목</th>\
+                        <td>' + (feature.properties['학명_목'] !== null ? autolinker.link(String(feature.properties['학명_목']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_과</th>\
+                        <td>' + (feature.properties['학명_과'] !== null ? autolinker.link(String(feature.properties['학명_과']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_속</th>\
+                        <td>' + (feature.properties['학명_속'] !== null ? autolinker.link(String(feature.properties['학명_속']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_종</th>\
+                        <td>' + (feature.properties['학명_종'] !== null ? autolinker.link(String(feature.properties['학명_종']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">학명_종이하</th>\
+                        <td>' + (feature.properties['학명_종이하'] !== null ? autolinker.link(String(feature.properties['학명_종이하']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_계</th>\
+                        <td>' + (feature.properties['국명_계'] !== null ? autolinker.link(String(feature.properties['국명_계']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_문</th>\
+                        <td>' + (feature.properties['국명_문'] !== null ? autolinker.link(String(feature.properties['국명_문']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_강</th>\
+                        <td>' + (feature.properties['국명_강'] !== null ? autolinker.link(String(feature.properties['국명_강']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_목</th>\
+                        <td>' + (feature.properties['국명_목'] !== null ? autolinker.link(String(feature.properties['국명_목']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_과</th>\
+                        <td>' + (feature.properties['국명_과'] !== null ? autolinker.link(String(feature.properties['국명_과']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_속</th>\
+                        <td>' + (feature.properties['국명_속'] !== null ? autolinker.link(String(feature.properties['국명_속']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_종</th>\
+                        <td>' + (feature.properties['국명_종'] !== null ? autolinker.link(String(feature.properties['국명_종']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">국명_종이하</th>\
+                        <td>' + (feature.properties['국명_종이하'] !== null ? autolinker.link(String(feature.properties['국명_종이하']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">위도</th>\
+                        <td>' + (feature.properties['위도'] !== null ? autolinker.link(String(feature.properties['위도']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">경도</th>\
+                        <td>' + (feature.properties['경도'] !== null ? autolinker.link(String(feature.properties['경도']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">고도</th>\
+                        <td>' + (feature.properties['고도'] !== null ? autolinker.link(String(feature.properties['고도']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">날씨</th>\
+                        <td>' + (feature.properties['날씨'] !== null ? autolinker.link(String(feature.properties['날씨']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">기온</th>\
+                        <td>' + (feature.properties['기온'] !== null ? autolinker.link(String(feature.properties['기온']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">강수량</th>\
+                        <td>' + (feature.properties['강수량'] !== null ? autolinker.link(String(feature.properties['강수량']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">습도</th>\
+                        <td>' + (feature.properties['습도'] !== null ? autolinker.link(String(feature.properties['습도']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">풍속</th>\
+                        <td>' + (feature.properties['풍속'] !== null ? autolinker.link(String(feature.properties['풍속']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_LY_Monitoring_Data_5_0(feature) {
+            switch(String(feature.properties['생물분류'])) {
+                case '갑각류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(48,18,59,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '거미류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(69,91,205,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '곤충':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(62,156,254,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '관속식물':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(24,215,203,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '균류/지의류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(72,248,130,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '양서류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(164,252,60,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '어류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(226,220,56,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '연체동물':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,163,49,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '조류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(239,89,17,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '파충류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(194,36,3,1.0)',
+                interactive: true,
+            }
+                    break;
+                case '포유류':
+                    return {
+                pane: 'pane_LY_Monitoring_Data_5',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(122,4,3,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_LY_Monitoring_Data_5');
+        map.getPane('pane_LY_Monitoring_Data_5').style.zIndex = 405;
+        map.getPane('pane_LY_Monitoring_Data_5').style['mix-blend-mode'] = 'normal';
+        var layer_LY_Monitoring_Data_5 = new L.geoJson(json_LY_Monitoring_Data_5, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_LY_Monitoring_Data_5',
+            layerName: 'layer_LY_Monitoring_Data_5',
+            pane: 'pane_LY_Monitoring_Data_5',
+            onEachFeature: pop_LY_Monitoring_Data_5,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_LY_Monitoring_Data_5_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_LY_Monitoring_Data_5);
+        map.addLayer(layer_LY_Monitoring_Data_5);
+        var overlaysTree = [
+            {label: 'LY_Monitoring_Data<br /><table><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_갑각류0.png" /></td><td>갑각류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_거미류1.png" /></td><td>거미류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_곤충2.png" /></td><td>곤충</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_관속식물3.png" /></td><td>관속식물</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_균류지의류4.png" /></td><td>균류/지의류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_양서류5.png" /></td><td>양서류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_어류6.png" /></td><td>어류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_연체동물7.png" /></td><td>연체동물</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_조류8.png" /></td><td>조류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_파충류9.png" /></td><td>파충류</td></tr><tr><td style="text-align: center;"><img src="legend/LY_Monitoring_Data_5_포유류10.png" /></td><td>포유류</td></tr></table>', layer: layer_LY_Monitoring_Data_5},
+            {label: '<img src="legend/LY_Monitoring_Area_4.png" /> LY_Monitoring_Area', layer: layer_LY_Monitoring_Area_4},
+            {label: '<img src="legend/LY_Campus_Area_3.png" /> LY_Campus_Area', layer: layer_LY_Campus_Area_3},
+            {label: "Google Hybrid", layer: layer_GoogleHybrid_2},
+            {label: "Google Satellite", layer: layer_GoogleSatellite_1},
+            {label: "OSM Standard", layer: layer_OSMStandard_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: false, 
+        });
+        lay.addTo(map);
+		document.addEventListener("DOMContentLoaded", function() {
+            // set new Layers List height which considers toggle icon
+            function newLayersListHeight() {
+                var layerScrollbarElement = document.querySelector('.leaflet-control-layers-scrollbar');
+                if (layerScrollbarElement) {
+                    var layersListElement = document.querySelector('.leaflet-control-layers-list');
+                    var originalHeight = layersListElement.style.height 
+                        || window.getComputedStyle(layersListElement).height;
+                    var newHeight = parseFloat(originalHeight) - 50;
+                    layersListElement.style.height = newHeight + 'px';
+                }
+            }
+            var isLayersListExpanded = true;
+            var controlLayersElement = document.querySelector('.leaflet-control-layers');
+            var toggleLayerControl = document.querySelector('.leaflet-control-layers-toggle');
+            // toggle Collapsed/Expanded and apply new Layers List height
+            toggleLayerControl.addEventListener('click', function() {
+                if (isLayersListExpanded) {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                } else {
+                    controlLayersElement.classList.add('leaflet-control-layers-expanded');
+                }
+                isLayersListExpanded = !isLayersListExpanded;
+                newLayersListHeight()
+            });	
+			// apply new Layers List height if toggle layerstree
+			if (controlLayersElement) {
+				controlLayersElement.addEventListener('click', function(event) {
+					var toggleLayerHeaderPointer = event.target.closest('.leaflet-layerstree-header-pointer span');
+					if (toggleLayerHeaderPointer) {
+						newLayersListHeight();
+					}
+				});
+			}
+            // Collapsed/Expanded at Start to apply new height
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            // Collapsed touch/small screen
+            var isSmallScreen = window.innerWidth < 650;
+            if (isSmallScreen) {
+                setTimeout(function() {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                    isLayersListExpanded = !isLayersListExpanded;
+                }, 500);
+            }  
+        });       
+        map.on("zoomend", function(){
+
+                if (map.hasLayer(layer_LY_Monitoring_Data_5)) {
+                    if (map.getZoom() <= 18 && map.getZoom() >= 19) {
+                        layer_LY_Monitoring_Data_5.eachLayer(function (layer) {
+                            layer.openTooltip();
+                        });
+                    } else {
+                        layer_LY_Monitoring_Data_5.eachLayer(function (layer) {
+                            layer.closeTooltip();
+                        });
+                    }
+                }
+        });
+        setBounds();
+        var i = 0;
+        layer_LY_Monitoring_Area_4.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((layer.feature.properties['이름'] !== null?String('<div style="color: #101010; font-size: 20pt; font-weight: bold; font-family: \'Pretendard\', sans-serif;">' + layer.feature.properties['이름']) + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_LY_Monitoring_Area_4'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+                if (map.hasLayer(layer_LY_Monitoring_Data_5)) {
+                    if (map.getZoom() <= 18 && map.getZoom() >= 19) {
+                        layer_LY_Monitoring_Data_5.eachLayer(function (layer) {
+                            layer.openTooltip();
+                        });
+                    } else {
+                        layer_LY_Monitoring_Data_5.eachLayer(function (layer) {
+                            layer.closeTooltip();
+                        });
+                    }
+                }
+        map.addControl(new L.Control.Search({
+            layer: layer_LY_Monitoring_Data_5,
+            initial: false,
+            hideMarkerOnCollapse: true,
+            propertyName: '생물이름'}));
+        if (typeof url === 'undefined') {
+            document.getElementsByClassName('search-button')[0].className += ' fa fa-binoculars';
+        } else {
+            document.getElementsByClassName('search-button')[1].className += ' fa fa-binoculars';
+        }
+        resetLabels([layer_LY_Monitoring_Area_4,layer_LY_Monitoring_Data_5]);
+        map.on("zoomend", function(){
+            resetLabels([layer_LY_Monitoring_Area_4,layer_LY_Monitoring_Data_5]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_LY_Monitoring_Area_4,layer_LY_Monitoring_Data_5]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_LY_Monitoring_Area_4,layer_LY_Monitoring_Data_5]);
+        });
+        </script>        
+    </body>
+</html>
